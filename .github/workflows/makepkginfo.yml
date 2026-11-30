@@ -1,0 +1,93 @@
+name: makepkginfo (Linux and macOS vs Munki 7.4.2)
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+env:
+  MUNKI_TAG: v7.4.2
+
+jobs:
+  reference:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Munki ${{ env.MUNKI_TAG }}
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          mkdir -p inputs
+          gh release download "$MUNKI_TAG" --repo munki/munki --pattern 'munkitools-*.pkg' --dir inputs
+          pkgutil --check-signature inputs/munkitools-*.pkg | head -4
+          sudo installer -pkg inputs/munkitools-*.pkg -target /
+          /usr/local/munki/makepkginfo --version
+      - name: Fetch a second package (only read, never installed)
+        run: curl -fsSL -o inputs/GoogleChrome.pkg 'https://dl.google.com/dl/chrome/mac/universal/stable/gcem/GoogleChrome.pkg'
+      - name: makepkginfo output from Munki's own release
+        run: |
+          mkdir -p reference
+          for p in inputs/*.pkg; do
+            n=$(basename "$p" .pkg | sed -E 's/-[0-9.]+$//')
+            /usr/local/munki/makepkginfo "$p" > "reference/$n.plist"
+          done
+      - uses: actions/upload-artifact@v4
+        with: { name: reference, path: "inputs\nreference", retention-days: 1 }
+
+  macos:
+    needs: reference
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: reference, path: ref }
+      - name: Build makepkginfo
+        working-directory: code/cli/munki
+        run: |
+          xcodebuild -project munki.xcodeproj -target makepkginfo -configuration Release \
+            CODE_SIGNING_ALLOWED=NO CONFIGURATION_BUILD_DIR="$PWD/build" build 2>&1 | tail -5
+      - name: Output matches Munki 7.4.2
+        run: |
+          mkdir -p out
+          for p in ref/inputs/*.pkg; do
+            n=$(basename "$p" .pkg | sed -E 's/-[0-9.]+$//')
+            code/cli/munki/build/makepkginfo "$p" > "out/$n.plist"
+          done
+          python3 .github/scripts/compare_pkginfo.py ref/reference out
+
+  linux:
+    needs: reference
+    runs-on: ubuntu-24.04
+    container: swift:6.3.3
+    steps:
+      - name: Tools
+        run: apt-get update -qq && apt-get install -y -qq python3 >/dev/null
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: reference, path: ref }
+      - name: Build makecatalogs and makepkginfo
+        working-directory: code/cli/munki
+        run: |
+          MUNKI_TOOL=makecatalogs swift build -c release
+          MUNKI_TOOL=makepkginfo swift build -c release
+      - name: A .dmg fails with a clear error, not a crash
+        run: |
+          head -c 4096 /dev/urandom > "$RUNNER_TEMP/fake.dmg"
+          set +e
+          out=$(code/cli/munki/.build/release/makepkginfo "$RUNNER_TEMP/fake.dmg" 2>&1)
+          code=$?
+          set -e
+          echo "exit $code"; echo "$out"
+          [ "$code" -eq 255 ]
+          echo "$out" | grep -q 'does not exist on this system'
+      - name: Unit tests
+        run: .github/scripts/linux-unit-tests.sh
+      - name: Output matches Munki 7.4.2, three runs
+        run: |
+          BIN=$PWD/code/cli/munki/.build/release/makepkginfo
+          for run in 1 2 3; do
+            mkdir -p out$run
+            for p in ref/inputs/*.pkg; do
+              n=$(basename "$p" .pkg | sed -E 's/-[0-9.]+$//')
+              "$BIN" "$p" > "out$run/$n.plist"
+            done
+            python3 .github/scripts/compare_pkginfo.py ref/reference out$run
+          done
