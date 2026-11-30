@@ -264,8 +264,11 @@ func createPkgInfoForDragNDrop(_ mountpoint: String, options: PkginfoOptions) th
             // remove mountpoint sequence to make relative path
             resolvedItem = String(resolvedItem.dropFirst(mountpointPattern.count))
         }
-        try? extendMountedDmg(mountpoint, with: resolvedItem)
         let itempath = (mountpoint as NSString).appendingPathComponent(resolvedItem)
+        if getBundleInfo(itempath) == nil {
+            // not a bundle whose Info.plist we already have (a folder of apps, say): it is needed in full
+            try? extendMountedDmg(mountpoint, with: resolvedItem)
+        }
         if pathIsDirectory(itempath), !isApplication(itempath) {
             let appNames = applicationsInDirectory(itempath)
             if !appNames.isEmpty {
@@ -372,7 +375,16 @@ func createPkgInfoFromDmg(_ dmgpath: String,
         // way before mounting, so those ask for everything.
         var wantedPaths: [String]? = ["*.pkg", "*.mpkg", "*.app/Contents/Info.plist", "*.app/Resources/Info.plist"]
         for requested in [options.pkg.pkgname, options.dmg.item].compactMap({ $0 }) {
-            if requested.hasPrefix("/") { wantedPaths = nil } else { wantedPaths?.append(requested) }
+            if requested.hasPrefix("/") {
+                wantedPaths = nil
+            } else if requested == options.dmg.item {
+                // an explicit item is normally an app, and its Info.plist is all that is read; a folder or plain file
+                // is fetched in full below
+                let bundle = requested.hasSuffix("/") ? String(requested.dropLast()) : requested
+                wantedPaths?.append(contentsOf: [bundle + "/Contents/Info.plist", bundle + "/Resources/Info.plist"])
+            } else {
+                wantedPaths?.append(requested)
+            }
         }
         mountpoint = try mountdmg(dmgpath, useExistingMounts: true, only: wantedPaths)
     } catch let error as MunkiError {
