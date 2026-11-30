@@ -558,7 +558,7 @@ func openFlatPackage(_ pkgpath: String) throws -> FlatPackage {
     #if os(macOS)
         return XarToolPackage(path: pkgpath)
     #else
-        throw MunkiError("Reading flat packages is not supported on this platform")
+        return try XarArchive(path: pkgpath)
     #endif
 }
 
