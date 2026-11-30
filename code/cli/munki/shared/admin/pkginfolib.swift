@@ -247,6 +247,7 @@ func createPkgInfoForDragNDrop(_ mountpoint: String, options: PkginfoOptions) th
     // If no app found at root and no item explicitly specified, check for a
     // folder containing apps (e.g. folder named "Nuke 17.0v2/" with several .app bundles)
     if dragNDropItem.isEmpty, options.dmg.item == nil {
+        try? extendMountedDmg(mountpoint, with: "*") // looking inside folders needs the whole volume
         if let (folderName, appNames) = findFolderWithApps(at: mountpoint) {
             return createPkgInfoForFolderWithApps(
                 mountpoint, folderName: folderName, appNames: appNames, options: options
@@ -263,6 +264,7 @@ func createPkgInfoForDragNDrop(_ mountpoint: String, options: PkginfoOptions) th
             // remove mountpoint sequence to make relative path
             resolvedItem = String(resolvedItem.dropFirst(mountpointPattern.count))
         }
+        try? extendMountedDmg(mountpoint, with: resolvedItem)
         let itempath = (mountpoint as NSString).appendingPathComponent(resolvedItem)
         if pathIsDirectory(itempath), !isApplication(itempath) {
             let appNames = applicationsInDirectory(itempath)
@@ -365,7 +367,14 @@ func createPkgInfoFromDmg(_ dmgpath: String,
     let wasAlreadyMounted = diskImageIsMounted(dmgpath)
     var mountpoint = ""
     do {
-        mountpoint = try mountdmg(dmgpath, useExistingMounts: true)
+        // A package, or an app's Info.plist, is all makepkginfo reads from an image, so a platform that has to
+        // extract files can skip the rest. Absolute paths (inside a known mountpoint) cannot be expressed that
+        // way before mounting, so those ask for everything.
+        var wantedPaths: [String]? = ["*.pkg", "*.mpkg", "*.app/Contents/Info.plist", "*.app/Resources/Info.plist"]
+        for requested in [options.pkg.pkgname, options.dmg.item].compactMap({ $0 }) {
+            if requested.hasPrefix("/") { wantedPaths = nil } else { wantedPaths?.append(requested) }
+        }
+        mountpoint = try mountdmg(dmgpath, useExistingMounts: true, only: wantedPaths)
     } catch let error as MunkiError {
         throw MunkiError("Could not mount \(dmgpath): \(error.description)")
     }

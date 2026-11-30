@@ -23,14 +23,18 @@ import Foundation
 
 /// What Munki needs from disk images, independent of how a platform provides it.
 ///
-/// macOS mounts images with hdiutil (HdiutilDiskImages). A platform without hdiutil needs an implementation that can
-/// present an image's files as a directory; until one exists, UnsupportedDiskImages reports clearly that disk images
-/// cannot be used. The free functions below keep their long-standing names and signatures and call the handler
-/// for the current platform, so callers do not change.
+/// macOS mounts images with hdiutil (HdiutilDiskImages). A platform without hdiutil uses NativeDiskImages, which
+/// extracts the files of an image into a directory. The free functions below keep their long-standing names and
+/// signatures (`only` is an optional addition) and call the handler for the current platform, so callers do not change.
 protocol DiskImageHandler {
     /// Makes the files of the image available in a directory and returns that directory.
+    ///
+    /// `only` lists the paths (relative to the volume root; `*` and `?` match within a name) the caller will read.
+    /// A handler that has to extract files may restrict itself to those; hdiutil always provides everything.
     func mount(_ dmgPath: String, useShadow: Bool, useExistingMounts: Bool, randomMountpoint: Bool,
-               skipVerification: Bool) throws -> String
+               skipVerification: Bool, only: [String]?) throws -> String
+    /// Makes one more path available in a directory returned by `mount(... only:)`.
+    func extend(_ mountpoint: String, with path: String) throws
     /// Releases a directory returned by `mount`.
     func unmount(_ mountpoint: String) throws
     func isMounted(_ dmgPath: String) -> Bool
@@ -42,12 +46,13 @@ protocol DiskImageHandler {
 /// Disk images through /usr/bin/hdiutil (macOS).
 struct HdiutilDiskImages: DiskImageHandler {
     func mount(_ dmgPath: String, useShadow: Bool, useExistingMounts: Bool, randomMountpoint: Bool,
-               skipVerification: Bool) throws -> String
+               skipVerification: Bool, only _: [String]?) throws -> String
     {
         return try hdiutilMountdmg(dmgPath, useShadow: useShadow, useExistingMounts: useExistingMounts,
                                    randomMountpoint: randomMountpoint, skipVerification: skipVerification)
     }
 
+    func extend(_ mountpoint: String, with path: String) throws {} // an attached image already has everything
     func unmount(_ mountpoint: String) throws { try hdiutilUnmountdmg(mountpoint) }
     func isMounted(_ dmgPath: String) -> Bool { hdiutilDiskImageIsMounted(dmgPath) }
     func isMountPoint(_ path: String) -> Bool { hdiutilPathIsVolumeMountPoint(path) }
@@ -55,26 +60,10 @@ struct HdiutilDiskImages: DiskImageHandler {
     func isWritable(_ dmgPath: String) -> Bool { hdiutilDmgIsWritable(dmgPath) }
 }
 
-/// Used where no disk image support exists: nothing is mounted, and trying to mount says why it cannot work.
-struct UnsupportedDiskImages: DiskImageHandler {
-    func mount(_ dmgPath: String, useShadow: Bool, useExistingMounts: Bool, randomMountpoint: Bool,
-               skipVerification: Bool) throws -> String
-    {
-        let name = (dmgPath as NSString).lastPathComponent
-        throw MunkiError("Disk images are not supported on this platform, so \(name) cannot be opened")
-    }
-
-    func unmount(_ mountpoint: String) throws {}
-    func isMounted(_ dmgPath: String) -> Bool { false }
-    func isMountPoint(_ path: String) -> Bool { false }
-    func diskImage(forMountPoint path: String) -> String? { nil }
-    func isWritable(_ dmgPath: String) -> Bool { false }
-}
-
 #if os(macOS)
     let diskImageHandler: DiskImageHandler = HdiutilDiskImages()
 #else
-    let diskImageHandler: DiskImageHandler = UnsupportedDiskImages()
+    let diskImageHandler: DiskImageHandler = NativeDiskImages()
 #endif
 
 /// Returns true if the given disk image is currently mounted
@@ -105,10 +94,16 @@ func mountdmg(_ dmgPath: String,
               useShadow: Bool = false,
               useExistingMounts: Bool = false,
               randomMountpoint: Bool = true,
-              skipVerification: Bool = false) throws -> String
+              skipVerification: Bool = false,
+              only: [String]? = nil) throws -> String
 {
     return try diskImageHandler.mount(dmgPath, useShadow: useShadow, useExistingMounts: useExistingMounts,
-                                      randomMountpoint: randomMountpoint, skipVerification: skipVerification)
+                                      randomMountpoint: randomMountpoint, skipVerification: skipVerification, only: only)
+}
+
+/// Makes `path` (relative to the volume root) available in a mountpoint returned by `mountdmg(... only:)`.
+func extendMountedDmg(_ mountpoint: String, with path: String) throws {
+    try diskImageHandler.extend(mountpoint, with: path)
 }
 
 /// Unmounts the dmg at mountpoint
