@@ -208,6 +208,19 @@ final class XarArchive: FlatPackage {
             } catch {
                 throw MunkiError("\(path) is damaged: \(error)")
             }
+        case "application/x-bzip2":
+            do {
+                content = Data(try bunzip2([UInt8](archived), limit: limit))
+            } catch {
+                throw MunkiError("\(path) is damaged: \(error)")
+            }
+        case "application/x-lzma", "application/x-xz":
+            // xar's "lzma" members are xz streams (liblzma's easy encoder)
+            do {
+                content = Data(try unxz([UInt8](archived), limit: limit))
+            } catch {
+                throw MunkiError("\(path) is damaged: \(error)")
+            }
         default:
             throw MunkiError("\(path) uses the unsupported encoding \(entry.encoding)")
         }
