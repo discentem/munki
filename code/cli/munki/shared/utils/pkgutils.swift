@@ -416,6 +416,7 @@ func receiptsFromDist(data: Data) -> [PlistDict] {
      */
     var info = [PlistDict]()
     var pkgrefDict = [String: PlistDict]()
+    var pkgrefOrder = [String]() // Dictionary order is random per process; keep the order of the file instead
     guard let doc = try? XMLDocument(data: data, options: []) else {
         return info
     }
@@ -428,6 +429,7 @@ func receiptsFromDist(data: Data) -> [PlistDict] {
         if let pkgid = idAttr.stringValue {
             if !pkgrefDict.keys.contains(pkgid) {
                 pkgrefDict[pkgid] = ["packageid": pkgid]
+                pkgrefOrder.append(pkgid)
             }
             if let versAttr = element.attribute(forName: "version") {
                 if let version = versAttr.stringValue {
@@ -453,7 +455,7 @@ func receiptsFromDist(data: Data) -> [PlistDict] {
             }
         }
     }
-    for pkgref in pkgrefDict.values {
+    for pkgref in pkgrefOrder.compactMap({ pkgrefDict[$0] }) {
         if pkgref.keys.contains("file"), pkgref.keys.contains("version") {
             var receipt = pkgref
             receipt["file"] = nil
@@ -467,7 +469,8 @@ func receiptsFromDist(data: Data) -> [PlistDict] {
 
 /// A flat installer package whose members can be listed and read by name.
 ///
-/// XarToolPackage, which runs /usr/bin/xar, is the only implementation so far.
+/// There are two implementations: XarToolPackage runs /usr/bin/xar (macOS), XarArchive reads the archive itself
+/// (everywhere else).
 protocol FlatPackage {
     /// Paths of all members, parents before their children, in the order `xar -tf` lists them.
     func listing() throws -> [String]
@@ -514,7 +517,7 @@ func openFlatPackage(_ pkgpath: String) throws -> FlatPackage {
     #if os(macOS)
         return XarToolPackage(path: pkgpath)
     #else
-        throw MunkiError("Reading flat packages is not supported on this platform")
+        return try XarArchive(path: pkgpath)
     #endif
 }
 
