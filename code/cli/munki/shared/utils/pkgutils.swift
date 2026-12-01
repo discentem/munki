@@ -24,27 +24,68 @@ import FoundationXML
 
 /// Queries a package and returns restart info
 func getPkgRestartInfo(_ pkgpath: String) throws -> PlistDict {
-    var installerinfo = PlistDict()
-    let results = runCLI(
-        "/usr/sbin/installer",
-        arguments: ["-query", "RestartAction",
-                    "-pkg", pkgpath,
-                    "-plist"]
-    )
-    if results.exitcode != 0 {
-        throw MunkiError("installer -query for \(pkgpath) failed: \(results.error)")
-    }
-    let (pliststr, _) = parseFirstPlist(fromString: results.output)
-    if !pliststr.isEmpty {
-        if let plist = try? readPlist(fromString: pliststr) as? PlistDict {
-            if let restartAction = plist["RestartAction"] as? String {
-                if restartAction != "None" {
-                    installerinfo["RestartAction"] = restartAction
+    #if os(macOS)
+        var installerinfo = PlistDict()
+        let results = runCLI(
+            "/usr/sbin/installer",
+            arguments: ["-query", "RestartAction",
+                        "-pkg", pkgpath,
+                        "-plist"]
+        )
+        if results.exitcode != 0 {
+            throw MunkiError("installer -query for \(pkgpath) failed: \(results.error)")
+        }
+        let (pliststr, _) = parseFirstPlist(fromString: results.output)
+        if !pliststr.isEmpty {
+            if let plist = try? readPlist(fromString: pliststr) as? PlistDict {
+                if let restartAction = plist["RestartAction"] as? String {
+                    if restartAction != "None" {
+                        installerinfo["RestartAction"] = restartAction
+                    }
                 }
             }
         }
+        return installerinfo
+    #else
+        // There is no /usr/sbin/installer here, so report what the package itself declares.
+        var installerinfo = PlistDict()
+        if let restartAction = declaredRestartAction(ofFlatPackage: pkgpath) {
+            installerinfo["RestartAction"] = restartAction
+        }
+        return installerinfo
+    #endif
+}
+
+/// The strongest restart action a flat package declares, in the vocabulary of `installer -query RestartAction`,
+/// or nil if it declares none. Reads `postinstall-action` from PackageInfo files and `onConclusion` from the
+/// pkg-refs of a Distribution file. Used where /usr/sbin/installer is not available.
+func declaredRestartAction(ofFlatPackage pkgpath: String) -> String? {
+    let strength = ["RecommendRestart": 1, "RequireLogout": 2, "RequireRestart": 3, "RequireShutdown": 4]
+    let postinstall = ["logout": "RequireLogout", "restart": "RequireRestart", "shutdown": "RequireShutdown"]
+    guard let package = try? openFlatPackage(pkgpath), let entries = try? package.listing() else { return nil }
+    var strongestAction: String?
+    func consider(_ action: String?) {
+        guard let action, let rank = strength[action] else { return }
+        if rank > (strength[strongestAction ?? ""] ?? 0) { strongestAction = action }
     }
-    return installerinfo
+    for entry in entries {
+        guard entry.hasSuffix("PackageInfo") || entry.hasSuffix("Distribution"),
+              let data = try? package.read(entry),
+              let doc = try? XMLDocument(data: data, options: [])
+        else { continue }
+        if entry.hasSuffix("PackageInfo"),
+           let nodes = try? doc.nodes(forXPath: "//pkg-info")
+        {
+            for case let element as XMLElement in nodes {
+                consider(postinstall[element.attribute(forName: "postinstall-action")?.stringValue ?? ""])
+            }
+        } else if let nodes = try? doc.nodes(forXPath: "//pkg-ref") {
+            for case let element as XMLElement in nodes {
+                consider(element.attribute(forName: "onConclusion")?.stringValue)
+            }
+        }
+    }
+    return strongestAction
 }
 
 /// Gets a version string from the plist.
