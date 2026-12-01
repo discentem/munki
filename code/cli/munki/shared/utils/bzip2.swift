@@ -16,7 +16,7 @@
 
 import Foundation
 
-// A dependency-free bzip2 decoder, for the bzip2-compressed chunks of disk images (UDBZ).
+// A dependency-free bzip2 decoder, for bzip2-compressed xar members and the bzip2-compressed chunks of disk images (UDBZ).
 //
 // swift-corelibs-foundation has no bzip2 binding. This follows the published bzip2 format: a stream is "BZh" and a
 // block-size digit, then blocks that are each a Burrows-Wheeler transform, move-to-front and Huffman coded, followed by

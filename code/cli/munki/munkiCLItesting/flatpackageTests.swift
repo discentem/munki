@@ -40,12 +40,13 @@ struct Member {
     var content: [UInt8]? // nil: a directory
     var children: [Member] = []
     var zlib = false // store as a zlib stream ("application/x-gzip") instead of raw
+    var archived: (style: String, bytes: [UInt8])? // store these bytes under this encoding style instead
     var archivedChecksum: String? // override the computed value, e.g. to tamper with it
 }
 
 /// Builds a xar archive in memory. Member data goes into the heap in the order given. With `reverseTOC` the
 /// table of contents lists the `<file>` elements in reverse, as productbuild does for a product archive.
-private func makeXar(_ members: [Member], reverseTOC: Bool = false) -> Data {
+func makeXar(_ members: [Member], reverseTOC: Bool = false) -> Data {
     var heap = [UInt8]()
     func sha1hex(_ bytes: [UInt8]) -> String {
         return Insecure.SHA1.hash(data: Data(bytes)).map { String(format: "%02x", $0) }.joined()
@@ -53,12 +54,13 @@ private func makeXar(_ members: [Member], reverseTOC: Bool = false) -> Data {
     func xml(_ member: Member) -> String {
         var s = "<file id=\"\(member.id)\"><name>\(member.name)</name>"
         if let content = member.content {
-            let stored = member.zlib ? zlibStored(content) : content
+            let stored = member.archived?.bytes ?? (member.zlib ? zlibStored(content) : content)
+            let style = member.archived?.style ?? (member.zlib ? "application/x-gzip" : "application/octet-stream")
             let offset = heap.count
             heap += stored
             s += "<type>file</type><data><offset>\(offset)</offset><length>\(stored.count)</length>"
             s += "<size>\(content.count)</size>"
-            s += "<encoding style=\"\(member.zlib ? "application/x-gzip" : "application/octet-stream")\"/>"
+            s += "<encoding style=\"\(style)\"/>"
             s += "<archived-checksum style=\"sha1\">\(member.archivedChecksum ?? sha1hex(stored))</archived-checksum>"
             s += "<extracted-checksum style=\"sha1\">\(sha1hex(content))</extracted-checksum></data>"
         } else {
@@ -80,7 +82,7 @@ private func makeXar(_ members: [Member], reverseTOC: Bool = false) -> Data {
     return Data(out)
 }
 
-private func writeTemp(_ data: Data) throws -> String {
+func writeTemp(_ data: Data) throws -> String {
     let path = NSTemporaryDirectory() + "munki-xar-test-\(UUID().uuidString).pkg"
     try data.write(to: URL(fileURLWithPath: path))
     return path

@@ -16,8 +16,8 @@
 
 import Foundation
 
-// A dependency-free decoder for xz streams whose blocks use the LZMA2 filter, which is what the LZMA-compressed
-// chunks of disk images (ULMO) contain.
+// A dependency-free decoder for xz streams whose blocks use the LZMA2 filter, which is what xar's lzma-encoded
+// members and the LZMA-compressed chunks of disk images (ULMO) contain.
 //
 // swift-corelibs-foundation has no LZMA binding. This follows the xz file format specification and the LZMA algorithm
 // as described in the LZMA SDK. The input is untrusted: every distance, length and size is checked, the output is

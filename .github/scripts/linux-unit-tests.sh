@@ -10,8 +10,8 @@ for f in shared/utils/plistutils.swift shared/utils/cliutils.swift shared/utils/
          shared/utils/stringutils.swift shared/utils/dictutils.swift shared/munkihash.swift shared/version.swift \
          shared/constants.swift shared/errors.swift shared/admin/admincommon.swift shared/admin/pkginfolib.swift \
          shared/admin/pkginfoOptions.swift shared/utils/versionutils.swift shared/utils/pkgutils.swift \
-         shared/utils/inflate.swift shared/utils/xararchive.swift shared/utils/dmgutils.swift \
-         shared/utils/tempfileutils.swift shared/utils/osutils.swift munkiCLItesting/inflateTests.swift munkiCLItesting/flatpackageTests.swift; do
+         shared/utils/inflate.swift shared/utils/xararchive.swift shared/utils/bzip2.swift shared/utils/xz.swift shared/utils/dmgutils.swift \
+         shared/utils/tempfileutils.swift shared/utils/osutils.swift munkiCLItesting/inflateTests.swift munkiCLItesting/flatpackageTests.swift munkiCLItesting/decoderTests.swift; do
   ln -s "$ROOT/$f" "$WORK/Tests/t/$(basename "$f")"
 done
 cat > "$WORK/Package.swift" <<'EOF'
