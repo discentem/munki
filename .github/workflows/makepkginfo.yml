@@ -1,4 +1,4 @@
-name: makepkginfo on macOS vs Munki 7.4.2
+name: makepkginfo vs Munki 7.4.2 (macOS and Linux)
 
 on:
   pull_request:
@@ -52,3 +52,28 @@ jobs:
             code/cli/munki/build/makepkginfo "$p" > "out/$n.plist"
           done
           python3 .github/scripts/compare_pkginfo.py ref/reference out
+
+  linux:
+    needs: reference
+    runs-on: ubuntu-24.04
+    container: swift:6.3.3
+    steps:
+      - name: Tools
+        run: apt-get update -qq && apt-get install -y -qq python3 >/dev/null
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: reference, path: ref }
+      - name: Build makepkginfo
+        working-directory: code/cli/munki
+        run: MUNKI_TOOL=makepkginfo swift build -c release
+      - name: Output matches Munki 7.4.2, three runs
+        run: |
+          BIN=$PWD/code/cli/munki/.build/release/makepkginfo
+          for run in 1 2 3; do
+            mkdir -p out$run
+            for p in ref/inputs/*.pkg; do
+              n=$(basename "$p" .pkg | sed -E 's/-[0-9.]+$//')
+              "$BIN" "$p" > "out$run/$n.plist"
+            done
+            python3 .github/scripts/compare_pkginfo.py ref/reference out$run
+          done
