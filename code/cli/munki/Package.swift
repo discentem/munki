@@ -42,6 +42,7 @@ let toolSources: [String: [String]] = [
         "shared/utils/versionutils.swift",
         "shared/utils/pkgutils.swift",
         "shared/utils/inflate.swift",
+        "shared/utils/xararchive.swift",
         "shared/utils/dmgutils.swift",
         "shared/utils/tempfileutils.swift",
         "shared/utils/osutils.swift",
