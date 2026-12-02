@@ -17,6 +17,9 @@ jobs:
           MUNKI_TOOL=makecatalogs swift build -c release
           MUNKI_TOOL=makepkginfo swift build -c release
 
+      - name: Unit tests
+        run: .github/scripts/linux-unit-tests.sh
+
       - name: makepkginfo -f describes an app
         working-directory: code/cli/munki
         run: |
